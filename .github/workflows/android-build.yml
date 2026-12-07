@@ -1,0 +1,48 @@
+name: Build Dhvani APK
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build Release & Debug APKs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK and CMake 3.22.1
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" "ndk;28.0.13004108"
+          sdkmanager "platforms;android-37" || true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant gradlew execute permission
+        run: chmod +x gradlew
+
+      - name: Build Release APK (dhvani.apk)
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Upload dhvani.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dhvani-release-apk
+          path: app/build/outputs/dhvani/release/dhvani.apk
+          if-no-files-found: error

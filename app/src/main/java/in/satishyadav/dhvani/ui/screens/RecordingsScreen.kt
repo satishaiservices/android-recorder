@@ -1,0 +1,461 @@
+package `in`.satishyadav.dhvani.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import `in`.satishyadav.dhvani.audio.PlaybackUiState
+import `in`.satishyadav.dhvani.data.db.RecordingEntity
+import `in`.satishyadav.dhvani.ui.components.formatTime
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun RecordingsScreen(
+    recordings: List<RecordingEntity>,
+    searchQuery: String,
+    starredOnly: Boolean,
+    playbackState: PlaybackUiState,
+    onSearchQueryChange: (String) -> Unit,
+    onToggleStarredFilter: () -> Unit,
+    onPlayOrToggle: (RecordingEntity) -> Unit,
+    onToggleStar: (RecordingEntity) -> Unit,
+    onRename: (RecordingEntity, String) -> Unit,
+    onShare: (RecordingEntity) -> Unit,
+    onExport: (RecordingEntity) -> Unit,
+    onDelete: (RecordingEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var renameTarget by remember { mutableStateOf<RecordingEntity?>(null) }
+    var deleteTarget by remember { mutableStateOf<RecordingEntity?>(null) }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 14.dp)
+    ) {
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                placeholder = { Text("Search recordings…") },
+                leadingIcon = {
+                    Icon(Icons.Rounded.Search, contentDescription = null)
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f)
+            )
+
+            FilterChip(
+                selected = starredOnly,
+                onClick = onToggleStarredFilter,
+                label = { Text("Starred") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (starredOnly) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (recordings.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                        modifier = Modifier.size(48.dp)
+                    )
+                    Text(
+                        text = if (searchQuery.isNotBlank() || starredOnly) {
+                            "No matching recordings"
+                        } else {
+                            "No recordings yet"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Recordings are saved locally as compact MP3 files.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(recordings, key = { it.id }) { recording ->
+                    val isCurrent = playbackState.activeRecording?.id == recording.id
+                    val isPlaying = isCurrent && playbackState.isPlaying
+
+                    RecordingCard(
+                        recording = recording,
+                        isCurrent = isCurrent,
+                        isPlaying = isPlaying,
+                        onPlayToggle = { onPlayOrToggle(recording) },
+                        onToggleStar = { onToggleStar(recording) },
+                        onRenameClick = { renameTarget = recording },
+                        onShareClick = { onShare(recording) },
+                        onExportClick = { onExport(recording) },
+                        onDeleteClick = { deleteTarget = recording }
+                    )
+                }
+            }
+        }
+    }
+
+    renameTarget?.let { target ->
+        RenameRecordingDialog(
+            initialTitle = target.title,
+            onConfirm = { newTitle ->
+                onRename(target, newTitle)
+                renameTarget = null
+            },
+            onDismiss = { renameTarget = null }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete Recording?") },
+            text = {
+                Text("\"${target.title}\" will be permanently removed from your device.")
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text("Cancel")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDelete(target)
+                        deleteTarget = null
+                    }
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun RecordingCard(
+    recording: RecordingEntity,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    onPlayToggle: () -> Unit,
+    onToggleStar: () -> Unit,
+    onRenameClick: () -> Unit,
+    onShareClick: () -> Unit,
+    onExportClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (isCurrent) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = BorderStroke(
+            width = if (isCurrent) 1.5.dp else 1.dp,
+            color = if (isCurrent) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilledTonalIconButton(
+                    onClick = onPlayToggle,
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play"
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = recording.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${formatTime(recording.durationMs)} • ${formatFileSize(recording.fileSizeBytes)} • ${recording.bitrateKbps} kbps",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = formatDate(recording.createdAtEpochMs),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                    )
+                }
+
+                IconButton(onClick = onToggleStar) {
+                    Icon(
+                        imageVector = if (recording.isStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        contentDescription = "Toggle star",
+                        tint = if (recording.isStarred) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Recording options"
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Rename") },
+                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onRenameClick()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Share MP3") },
+                            leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onShareClick()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Export to Device") },
+                            leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onExportClick()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onDeleteClick()
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (recording.waveformPeaks.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                StaticMiniWaveform(
+                    peaksSerialized = recording.waveformPeaks,
+                    isHighlighted = isCurrent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(22.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StaticMiniWaveform(
+    peaksSerialized: String,
+    isHighlighted: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val values = remember(peaksSerialized) {
+        peaksSerialized.split(",")
+            .mapNotNull { it.toIntOrNull()?.coerceIn(4, 100)?.div(100f) }
+            .ifEmpty { List(24) { 0.25f } }
+    }
+    val barColor = if (isHighlighted) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+    }
+
+    Canvas(modifier = modifier) {
+        val count = values.size.coerceAtLeast(1)
+        val step = size.width / count
+        val width = (step * 0.56f).coerceAtLeast(2f)
+        val midY = size.height / 2f
+
+        values.forEachIndexed { idx, amp ->
+            val h = (size.height * amp).coerceAtLeast(3f)
+            val x = idx * step + (step - width) / 2f
+            drawRoundRect(
+                color = barColor,
+                topLeft = Offset(x, midY - h / 2f),
+                size = Size(width, h),
+                cornerRadius = CornerRadius(width / 2f, width / 2f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun RenameRecordingDialog(
+    initialTitle: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var title by remember(initialTitle) { mutableStateOf(initialTitle) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename Recording") },
+        text = {
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                singleLine = true,
+                label = { Text("Title") },
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(title) },
+                enabled = title.trim().isNotEmpty()
+            ) {
+                Text("Save")
+            }
+        }
+    )
+}
+
+private fun formatFileSize(bytes: Long): String {
+    if (bytes < 1024L) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(Locale.US, "%.1f KB", kb)
+    val mb = kb / 1024.0
+    return String.format(Locale.US, "%.2f MB", mb)
+}
+
+private fun formatDate(epochMs: Long): String {
+    val formatter = SimpleDateFormat("MMM dd, yyyy • hh:mm a", Locale.getDefault())
+    return formatter.format(Date(epochMs))
+}

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Symmetrical outer golden soundwave arcs (#DFB48C) -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M29.5,35.5 C23.5,43 23.5,57 29.5,64.5"
+        android:strokeColor="#DFB48C"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M78.5,35.5 C84.5,43 84.5,57 78.5,64.5"
+        android:strokeColor="#DFB48C"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
+
+    <!-- Symmetrical inner golden soundwave arcs (#F0CAA5) -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M35.8,40.5 C31.6,45.8 31.6,54.2 35.8,59.5"
+        android:strokeColor="#F0CAA5"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M72.2,40.5 C76.4,45.8 76.4,54.2 72.2,59.5"
+        android:strokeColor="#F0CAA5"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
+
+    <!-- Studio microphone capsule -->
+    <path
+        android:fillColor="#F0CAA5"
+        android:pathData="M54,28 C58.97,28 63,32.03 63,37 L63,51 C63,55.97 58.97,60 54,60 C49.03,60 45,55.97 45,51 L45,37 C45,32.03 49.03,28 54,28 Z" />
+
+    <!-- Subtle acoustic grille slits on capsule -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M48.5,37 L59.5,37 M48.5,42 L59.5,42 M48.5,47 L59.5,47"
+        android:strokeColor="#18110D"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.8" />
+
+    <!-- Studio microphone U-cradle -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M40,49.5 C40,57.51 46.27,64 54,64 C61.73,64 68,57.51 68,49.5"
+        android:strokeColor="#DFB48C"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+
+    <!-- Studio microphone stem and base -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M54,64 L54,75.5 M44.5,76 L63.5,76"
+        android:strokeColor="#DFB48C"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+</vector>
