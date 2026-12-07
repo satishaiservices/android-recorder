@@ -12,17 +12,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
-import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaMuxer
 import android.media.MediaRecorder
-import android.media.MicrophoneInfo
-import android.media.audiofx.AcousticEchoCanceler
-import android.media.audiofx.AutomaticGainControl
-import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -468,14 +463,14 @@ class DhvaniRecordingService : Service() {
 
         val useNc = settings.noiseCancellationEnabled
         val useAgc = settings.autoGainControlEnabled
-        val hardwareNsAvailable = NoiseSuppressor.isAvailable()
-        val spectralFallbackUsed = useNc && !hardwareNsAvailable
+        val ncManager = NoiseCancellationManager(format.sampleRate)
+        val preflightState = ncManager.resolveSessionState(useNc, useAgc)
 
         advanceStartResult = AdvanceStartInfo(
             format = format,
             noiseCancellationUsed = useNc,
-            spectralGateFallbackUsed = spectralFallbackUsed,
-            agcUsed = useAgc && AutomaticGainControl.isAvailable()
+            spectralGateFallbackUsed = preflightState.spectralGateFallbackActive,
+            agcUsed = preflightState.agcActive
         )
 
         activeSegmentStartMs = System.currentTimeMillis()
@@ -485,12 +480,12 @@ class DhvaniRecordingService : Service() {
             formatLabel = format.formatLabel,
             extension = format.extension,
             noiseCancellationActive = useNc,
-            spectralGateFallbackActive = spectralFallbackUsed,
-            agcActive = useAgc && AutomaticGainControl.isAvailable()
+            spectralGateFallbackActive = preflightState.spectralGateFallbackActive,
+            agcActive = preflightState.agcActive
         )
 
         advanceJob = serviceScope.launch(Dispatchers.IO) {
-            runAdvanceAudioLoop(outFile, format, useNc, useAgc)
+            runAdvanceAudioLoop(outFile, format, ncManager, useNc, useAgc)
         }
         return true
     }
@@ -499,6 +494,7 @@ class DhvaniRecordingService : Service() {
     private suspend fun runAdvanceAudioLoop(
         outFile: File,
         format: AdvanceAudioFormat,
+        ncManager: NoiseCancellationManager,
         useNoiseCancellation: Boolean,
         useAgc: Boolean
     ) {
@@ -519,9 +515,6 @@ class DhvaniRecordingService : Service() {
         }
 
         var audioRecord: AudioRecord? = null
-        var noiseSuppressor: NoiseSuppressor? = null
-        var echoCanceler: AcousticEchoCanceler? = null
-        var agc: AutomaticGainControl? = null
         var encoder: StreamingAudioEncoder? = null
 
         val liveBars = ArrayDeque<Float>(48)
@@ -544,33 +537,18 @@ class DhvaniRecordingService : Service() {
                 throw IllegalStateException("AudioRecord failed to initialize for $sampleRate Hz")
             }
 
-            if (useNoiseCancellation) {
-                selectPreferredPrimaryOrBeamformingMic()?.let { preferredDevice ->
-                    audioRecord.preferredDevice = preferredDevice
-                }
-                val sessionId = audioRecord.audioSessionId
-                if (NoiseSuppressor.isAvailable()) {
-                    noiseSuppressor = runCatching {
-                        NoiseSuppressor.create(sessionId)?.apply { enabled = true }
-                    }.getOrNull()
-                }
-                if (AcousticEchoCanceler.isAvailable()) {
-                    echoCanceler = runCatching {
-                        AcousticEchoCanceler.create(sessionId)?.apply { enabled = true }
-                    }.getOrNull()
-                }
-            }
-
-            if (useAgc && AutomaticGainControl.isAvailable()) {
-                agc = runCatching {
-                    AutomaticGainControl.create(audioRecord.audioSessionId)?.apply { enabled = true }
-                }.getOrNull()
-            }
-
-            val spectralGate = if (useNoiseCancellation && noiseSuppressor == null) {
-                SpectralNoiseGate(sampleRate)
-            } else {
-                null
+            val sessionState = ncManager.attachToAudioRecord(
+                audioRecord = audioRecord,
+                audioManager = audioManager,
+                noiseCancellationEnabled = useNoiseCancellation,
+                autoGainControlEnabled = useAgc
+            )
+            withContext(Dispatchers.Main.immediate) {
+                DhvaniRecordingStateHolder._liveStatus.value =
+                    DhvaniRecordingStateHolder._liveStatus.value.copy(
+                        spectralGateFallbackActive = sessionState.spectralGateFallbackActive,
+                        agcActive = sessionState.agcActive
+                    )
             }
 
             encoder = createStreamingEncoder(outFile, format)
@@ -595,7 +573,7 @@ class DhvaniRecordingService : Service() {
 
                 val readSamples = audioRecord.read(pcmBuffer, 0, pcmBuffer.size)
                 if (readSamples > 0) {
-                    spectralGate?.processInPlace(pcmBuffer, readSamples)
+                    ncManager.processPcmIfNeeded(pcmBuffer, readSamples)
                     encoder.encodePcm(pcmBuffer, readSamples)
 
                     val amplitude = computeNormalizedAmplitude(pcmBuffer, readSamples)
@@ -634,9 +612,7 @@ class DhvaniRecordingService : Service() {
             }
         } finally {
             runCatching { encoder?.finishAndClose() }
-            runCatching { noiseSuppressor?.release() }
-            runCatching { echoCanceler?.release() }
-            runCatching { agc?.release() }
+            ncManager.release()
             runCatching { audioRecord?.release() }
         }
     }
@@ -680,29 +656,6 @@ class DhvaniRecordingService : Service() {
             channelCount = 1,
             bitrateBps = format.bitrateBps
         )
-    }
-
-    /**
-     * Inspects AudioManager.getMicrophones() to identify the device's primary or beamforming
-     * built-in microphone array and matches it against available input AudioDeviceInfo entries.
-     */
-    private fun selectPreferredPrimaryOrBeamformingMic(): AudioDeviceInfo? {
-        val microphones = runCatching { audioManager.microphones }.getOrNull().orEmpty()
-        val preferredMicInfo = microphones.firstOrNull { mic ->
-            mic.type == AudioDeviceInfo.TYPE_BUILTIN_MIC &&
-                (mic.directionality != MicrophoneInfo.DIRECTIONALITY_UNKNOWN ||
-                    mic.location == MicrophoneInfo.LOCATION_MAINBODY)
-        } ?: microphones.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
-
-        val inputDevices = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
-        return if (preferredMicInfo != null) {
-            inputDevices.firstOrNull { device ->
-                device.type == AudioDeviceInfo.TYPE_BUILTIN_MIC &&
-                    device.id == preferredMicInfo.id
-            } ?: inputDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
-        } else {
-            inputDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
-        }
     }
 
     // -------------------------------------------------------------------------

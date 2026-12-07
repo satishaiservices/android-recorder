@@ -1,0 +1,107 @@
+name: Build & Test Dhvani APK
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: QA Tests & Build APKs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Temurin JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK, NDK, and CMake
+        uses: android-actions/setup-android@v3
+        with:
+          packages: >-
+            platform-tools
+            platforms;android-37
+            platforms;android-36
+            build-tools;37.0.0
+            cmake;3.22.1
+            ndk;28.0.13004108
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant gradlew execute permission
+        run: chmod +x gradlew
+
+      - name: Step 1 - Run Unit & Robolectric QA Tests
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Prepare Release Signing Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="${{ runner.temp }}/dhvani-release.p12"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            echo "DHVANI_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "DHVANI_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "DHVANI_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "DHVANI_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "Using repository secret release keystore."
+          else
+            EPHEMERAL_PASS="dhvani-ci-ephemeral-2026"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -storetype PKCS12 \
+              -alias dhvani-ci \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 365 \
+              -storepass "$EPHEMERAL_PASS" \
+              -keypass "$EPHEMERAL_PASS" \
+              -dname "CN=Dhvani CI, O=Satish Yadav, C=IN"
+            echo "DHVANI_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "DHVANI_KEYSTORE_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
+            echo "DHVANI_KEY_ALIAS=dhvani-ci" >> "$GITHUB_ENV"
+            echo "DHVANI_KEY_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
+            echo "Generated ephemeral PKCS12 CI signing keystore."
+          fi
+
+      - name: Step 2 - Build Debug & Release APKs
+        run: ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
+
+      - name: Step 3 - Package Renamed APKs & SHA-256 Checksums
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/dhvani/release/dhvani.apk dist/dhvani.apk
+          cp app/build/outputs/dhvani/release/dhvani.apk dist/dhvani-release.apk
+          cp app/build/outputs/dhvani/debug/dhvani.apk dist/dhvani-debug.apk
+          (
+            cd dist
+            sha256sum dhvani.apk > dhvani.apk.sha256
+            sha256sum dhvani-release.apk > dhvani-release.apk.sha256
+            sha256sum dhvani-debug.apk > dhvani-debug.apk.sha256
+          )
+          ls -lh dist
+
+      - name: Upload APK & Checksum Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dhvani-apks
+          path: |
+            dist/dhvani.apk
+            dist/dhvani-release.apk
+            dist/dhvani-debug.apk
+            dist/dhvani.apk.sha256
+            dist/dhvani-release.apk.sha256
+            dist/dhvani-debug.apk.sha256
+          if-no-files-found: error

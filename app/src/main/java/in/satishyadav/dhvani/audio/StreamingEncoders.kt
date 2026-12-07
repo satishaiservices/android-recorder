@@ -293,7 +293,7 @@ class LameMp3StreamingEncoder(
         val samplesPerChannel = sampleCount / channels.coerceAtLeast(1)
         if (samplesPerChannel <= 0) return
 
-        val requiredCapacity = 7200 + (samplesPerChannel * 5) / 4 + 1024
+        val requiredCapacity = computeRequiredMp3BufferSize(samplesPerChannel)
         if (mp3Buffer.size < requiredCapacity) {
             mp3Buffer = ByteArray(requiredCapacity)
         }
@@ -325,6 +325,17 @@ class LameMp3StreamingEncoder(
         }
         runCatching { outStream.flush() }
         runCatching { outStream.close() }
+    }
+
+    companion object {
+        /**
+         * LAME official worst-case output buffer requirement: 1.25 * num_samples + 7200
+         * plus safety headroom.
+         */
+        fun computeRequiredMp3BufferSize(samplesPerChannel: Int): Int {
+            val safeSamples = samplesPerChannel.coerceAtLeast(0)
+            return 7200 + (safeSamples * 5) / 4 + 1024
+        }
     }
 }
 
