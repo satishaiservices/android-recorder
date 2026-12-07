@@ -57,6 +57,8 @@ fun DhvaniApp(
 ) {
     val themePrefs by viewModel.themePreferences.collectAsStateWithLifecycle()
     val recorderSettings by viewModel.recorderSettings.collectAsStateWithLifecycle()
+    val elapsedMs by viewModel.elapsedMs.collectAsStateWithLifecycle()
+    val amplitudes by viewModel.amplitudes.collectAsStateWithLifecycle()
     val liveStatus by viewModel.liveRecordingStatus.collectAsStateWithLifecycle()
     val lastSaved by viewModel.lastSavedRecording.collectAsStateWithLifecycle()
     val recordings by viewModel.recordings.collectAsStateWithLifecycle()
@@ -84,7 +86,7 @@ fun DhvaniApp(
         val saved = lastSaved
         if (saved != null) {
             val result = snackbarHostState.showSnackbar(
-                message = "Saved \"${saved.title}\"",
+                message = "Saved ${saved.displayNameWithExt} to Music/Dhvani/",
                 actionLabel = "Play",
                 duration = SnackbarDuration.Short
             )
@@ -150,7 +152,7 @@ fun DhvaniApp(
                         IconButton(onClick = { showSettingsDialog = true }) {
                             Icon(
                                 imageVector = Icons.Rounded.Tune,
-                                contentDescription = "MP3 quality settings"
+                                contentDescription = "Recording pipeline & audio settings"
                             )
                         }
                         IconButton(onClick = { showAboutDialog = true }) {
@@ -219,10 +221,13 @@ fun DhvaniApp(
             ) {
                 when (selectedTab) {
                     0 -> RecorderScreen(
+                        elapsedMs = elapsedMs,
+                        amplitudes = amplitudes,
                         liveStatus = liveStatus,
                         settings = recorderSettings,
                         hasMicPermission = hasMicPermission,
                         onRequestPermission = onRequestMicPermission,
+                        onUpdateSettings = viewModel::updateRecorderSettings,
                         onStartRecording = viewModel::startRecording,
                         onPauseRecording = viewModel::pauseRecording,
                         onResumeRecording = viewModel::resumeRecording,
@@ -241,7 +246,6 @@ fun DhvaniApp(
                         onToggleStar = viewModel::toggleStar,
                         onRename = viewModel::renameRecording,
                         onShare = viewModel::shareRecording,
-                        onExport = viewModel::exportRecording,
                         onDelete = viewModel::deleteRecording
                     )
                 }

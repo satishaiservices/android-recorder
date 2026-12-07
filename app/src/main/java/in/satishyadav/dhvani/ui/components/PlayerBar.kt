@@ -74,14 +74,14 @@ fun DhvaniPlayerBar(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = active.title,
+                        text = active.displayNameWithExt,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${active.bitrateKbps} kbps MP3 • ${formatTime(playbackState.positionMs)} / ${formatTime(playbackState.durationMs)}",
+                        text = "${active.formatLabel} • ${formatTime(playbackState.positionMs)} / ${formatTime(playbackState.durationMs)}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

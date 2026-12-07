@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [RecordingEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class DhvaniDatabase : RoomDatabase() {
@@ -25,6 +25,7 @@ abstract class DhvaniDatabase : RoomDatabase() {
                     "dhvani_recordings.db"
                 )
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }
             }

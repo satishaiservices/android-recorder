@@ -4,6 +4,7 @@ import android.content.Context
 import `in`.satishyadav.dhvani.data.db.DhvaniDatabase
 import `in`.satishyadav.dhvani.data.preferences.RecorderPreferencesRepository
 import `in`.satishyadav.dhvani.data.repository.RecordingRepository
+import `in`.satishyadav.dhvani.data.storage.RecordingFileNameGenerator
 import `in`.satishyadav.dhvani.ui.theme.ThemePreferencesRepository
 
 /**
@@ -17,7 +18,7 @@ object DhvaniAppGraph {
     private var recordingRepo: RecordingRepository? = null
 
     @Volatile
-    private var engine: AudioRecorderEngine? = null
+    private var nameGenerator: RecordingFileNameGenerator? = null
 
     @Volatile
     private var themePrefs: ThemePreferencesRepository? = null
@@ -38,12 +39,12 @@ object DhvaniAppGraph {
             ).also { recordingRepo = it }
         }
 
-    fun recorderEngine(context: Context): AudioRecorderEngine =
-        engine ?: synchronized(this) {
-            engine ?: AudioRecorderEngine(
+    fun fileNameGenerator(context: Context): RecordingFileNameGenerator =
+        nameGenerator ?: synchronized(this) {
+            nameGenerator ?: RecordingFileNameGenerator(
                 context = context.applicationContext,
-                repository = recordingRepository(context)
-            ).also { engine = it }
+                recordingDao = database(context).recordingDao()
+            ).also { nameGenerator = it }
         }
 
     fun themePreferencesRepository(context: Context): ThemePreferencesRepository =

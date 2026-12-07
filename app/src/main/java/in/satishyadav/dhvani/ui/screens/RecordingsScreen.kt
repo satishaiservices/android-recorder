@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
@@ -74,7 +73,6 @@ fun RecordingsScreen(
     onToggleStar: (RecordingEntity) -> Unit,
     onRename: (RecordingEntity, String) -> Unit,
     onShare: (RecordingEntity) -> Unit,
-    onExport: (RecordingEntity) -> Unit,
     onDelete: (RecordingEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -155,7 +153,7 @@ fun RecordingsScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Recordings are saved locally as compact MP3 files.",
+                        text = "Finished recordings appear automatically in Music/Dhvani/.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -179,7 +177,6 @@ fun RecordingsScreen(
                         onToggleStar = { onToggleStar(recording) },
                         onRenameClick = { renameTarget = recording },
                         onShareClick = { onShare(recording) },
-                        onExportClick = { onExport(recording) },
                         onDeleteClick = { deleteTarget = recording }
                     )
                 }
@@ -189,9 +186,10 @@ fun RecordingsScreen(
 
     renameTarget?.let { target ->
         RenameRecordingDialog(
-            initialTitle = target.title,
-            onConfirm = { newTitle ->
-                onRename(target, newTitle)
+            initialBaseName = target.baseName,
+            extension = target.extension,
+            onConfirm = { newBaseName ->
+                onRename(target, newBaseName)
                 renameTarget = null
             },
             onDismiss = { renameTarget = null }
@@ -203,7 +201,7 @@ fun RecordingsScreen(
             onDismissRequest = { deleteTarget = null },
             title = { Text("Delete Recording?") },
             text = {
-                Text("\"${target.title}\" will be permanently removed from your device.")
+                Text("\"${target.displayNameWithExt}\" will be permanently removed from Music/Dhvani/.")
             },
             dismissButton = {
                 TextButton(onClick = { deleteTarget = null }) {
@@ -233,7 +231,6 @@ private fun RecordingCard(
     onToggleStar: () -> Unit,
     onRenameClick: () -> Unit,
     onShareClick: () -> Unit,
-    onExportClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -278,19 +275,20 @@ private fun RecordingCard(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = recording.title,
+                        text = recording.displayNameWithExt,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val ncTag = if (recording.noiseCancellationUsed) " • NC" else ""
                     Text(
-                        text = "${formatTime(recording.durationMs)} • ${formatFileSize(recording.fileSizeBytes)} • ${recording.bitrateKbps} kbps",
+                        text = "${formatTime(recording.durationMs)} • ${formatFileSize(recording.sizeBytes)} • ${recording.formatLabel}$ncTag",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = formatDate(recording.createdAtEpochMs),
+                        text = "${formatDate(recording.createdAt)} • Music/Dhvani",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                     )
@@ -328,19 +326,11 @@ private fun RecordingCard(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Share MP3") },
+                            text = { Text("Share") },
                             leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
                                 onShareClick()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Export to Device") },
-                            leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-                            onClick = {
-                                menuExpanded = false
-                                onExportClick()
                             }
                         )
                         DropdownMenuItem(
@@ -413,21 +403,23 @@ private fun StaticMiniWaveform(
 
 @Composable
 private fun RenameRecordingDialog(
-    initialTitle: String,
+    initialBaseName: String,
+    extension: String,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var title by remember(initialTitle) { mutableStateOf(initialTitle) }
+    var baseName by remember(initialBaseName) { mutableStateOf(initialBaseName) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Rename Recording") },
         text = {
             OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
+                value = baseName,
+                onValueChange = { baseName = it },
                 singleLine = true,
-                label = { Text("Title") },
+                label = { Text("Filename") },
+                suffix = { Text(".$extension") },
                 modifier = Modifier.fillMaxWidth()
             )
         },
@@ -438,8 +430,8 @@ private fun RenameRecordingDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(title) },
-                enabled = title.trim().isNotEmpty()
+                onClick = { onConfirm(baseName) },
+                enabled = baseName.trim().isNotEmpty()
             ) {
                 Text("Save")
             }

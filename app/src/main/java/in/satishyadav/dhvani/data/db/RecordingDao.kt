@@ -8,18 +8,21 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface RecordingDao {
-    @Query("SELECT * FROM recordings ORDER BY createdAtEpochMs DESC")
-    fun observeAll(): Flow<List<RecordingEntity>>
+    @Query("SELECT * FROM recordings ORDER BY createdAt DESC")
+    fun observeAllRecordings(): Flow<List<RecordingEntity>>
 
     @Query(
         """
         SELECT * FROM recordings
         WHERE (:starredOnly = 0 OR isStarred = 1)
-          AND (:query = '' OR title LIKE '%' || :query || '%' OR fileName LIKE '%' || :query || '%')
-        ORDER BY createdAtEpochMs DESC
+          AND (:query = '' OR displayNameWithExt LIKE '%' || :query || '%' OR formatLabel LIKE '%' || :query || '%')
+        ORDER BY createdAt DESC
         """
     )
-    fun observeFiltered(query: String, starredOnly: Boolean): Flow<List<RecordingEntity>>
+    fun observeFilteredRecordings(query: String, starredOnly: Boolean): Flow<List<RecordingEntity>>
+
+    @Query("SELECT displayNameWithExt FROM recordings WHERE displayNameWithExt LIKE :datePrefix || '_REC%'")
+    suspend fun getDisplayNamesForPrefix(datePrefix: String): List<String>
 
     @Query("SELECT * FROM recordings WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): RecordingEntity?
@@ -27,12 +30,12 @@ interface RecordingDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(recording: RecordingEntity): Long
 
-    @Query("UPDATE recordings SET title = :title WHERE id = :id")
-    suspend fun updateTitle(id: Long, title: String)
+    @Query("UPDATE recordings SET displayNameWithExt = :displayNameWithExt, baseName = :baseName WHERE id = :id")
+    suspend fun renameRecording(id: Long, displayNameWithExt: String, baseName: String)
 
     @Query("UPDATE recordings SET isStarred = :isStarred WHERE id = :id")
     suspend fun updateStarred(id: Long, isStarred: Boolean)
 
     @Query("DELETE FROM recordings WHERE id = :id")
-    suspend fun deleteById(id: Long)
+    suspend fun deleteRecording(id: Long)
 }

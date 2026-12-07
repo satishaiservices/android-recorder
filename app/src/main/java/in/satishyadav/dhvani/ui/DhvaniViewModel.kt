@@ -2,15 +2,16 @@ package `in`.satishyadav.dhvani.ui
 
 import android.app.Application
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
-import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import `in`.satishyadav.dhvani.audio.DhvaniAppGraph
 import `in`.satishyadav.dhvani.audio.DhvaniPlayerController
+import `in`.satishyadav.dhvani.audio.DhvaniRecordingService
+import `in`.satishyadav.dhvani.audio.DhvaniRecordingStateHolder
 import `in`.satishyadav.dhvani.audio.PlaybackUiState
 import `in`.satishyadav.dhvani.audio.RecordingLiveStatus
-import `in`.satishyadav.dhvani.audio.RecordingService
 import `in`.satishyadav.dhvani.data.db.RecordingEntity
 import `in`.satishyadav.dhvani.data.preferences.RecorderSettings
 import `in`.satishyadav.dhvani.ui.theme.ThemeFamily
@@ -24,14 +25,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DhvaniViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext = application.applicationContext
     private val recordingRepository = DhvaniAppGraph.recordingRepository(appContext)
-    private val recorderEngine = DhvaniAppGraph.recorderEngine(appContext)
     private val themeRepository = DhvaniAppGraph.themePreferencesRepository(appContext)
     private val settingsRepository = DhvaniAppGraph.recorderPreferencesRepository(appContext)
     private val playerController = DhvaniPlayerController(appContext)
@@ -50,8 +49,10 @@ class DhvaniViewModel(application: Application) : AndroidViewModel(application) 
             initialValue = RecorderSettings()
         )
 
-    val liveRecordingStatus: StateFlow<RecordingLiveStatus> = recorderEngine.liveStatus
-    val lastSavedRecording: StateFlow<RecordingEntity?> = recorderEngine.lastSavedRecording
+    val elapsedMs: StateFlow<Long> = DhvaniRecordingStateHolder.elapsedMs
+    val amplitudes: StateFlow<List<Float>> = DhvaniRecordingStateHolder.amplitudes
+    val liveRecordingStatus: StateFlow<RecordingLiveStatus> = DhvaniRecordingStateHolder.liveStatus
+    val lastSavedRecording: StateFlow<RecordingEntity?> = DhvaniRecordingStateHolder.lastSavedRecording
     val playbackState: StateFlow<PlaybackUiState> = playerController.state
 
     private val _searchQuery = MutableStateFlow("")
@@ -70,35 +71,33 @@ class DhvaniViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = emptyList()
     )
 
-    fun hasRecordPermission(): Boolean = recorderEngine.hasRecordPermission()
-
     fun startRecording() {
         playerController.stopAndClear()
-        RecordingService.start(appContext, recorderSettings.value)
+        DhvaniRecordingService.start(appContext, recorderSettings.value)
     }
 
     fun pauseRecording() {
-        RecordingService.sendAction(appContext, RecordingService.ACTION_PAUSE)
+        DhvaniRecordingService.sendAction(appContext, DhvaniRecordingService.ACTION_PAUSE)
     }
 
     fun resumeRecording() {
-        RecordingService.sendAction(appContext, RecordingService.ACTION_RESUME)
+        DhvaniRecordingService.sendAction(appContext, DhvaniRecordingService.ACTION_RESUME)
     }
 
     fun stopAndSaveRecording() {
-        RecordingService.sendAction(appContext, RecordingService.ACTION_STOP)
+        DhvaniRecordingService.sendAction(appContext, DhvaniRecordingService.ACTION_STOP)
     }
 
     fun discardRecording() {
-        RecordingService.sendAction(appContext, RecordingService.ACTION_DISCARD)
+        DhvaniRecordingService.sendAction(appContext, DhvaniRecordingService.ACTION_DELETE)
     }
 
     fun clearRecordingError() {
-        recorderEngine.clearError()
+        DhvaniRecordingStateHolder.clearError()
     }
 
     fun clearLastSavedNotice() {
-        recorderEngine.clearLastSavedNotice()
+        DhvaniRecordingStateHolder.clearLastSavedNotice()
     }
 
     fun updateSearchQuery(query: String) {
@@ -135,7 +134,7 @@ class DhvaniViewModel(application: Application) : AndroidViewModel(application) 
 
     fun renameRecording(recording: RecordingEntity, newTitle: String) {
         viewModelScope.launch {
-            recordingRepository.rename(recording.id, newTitle)
+            recordingRepository.rename(recording, newTitle)
         }
     }
 
@@ -154,36 +153,19 @@ class DhvaniViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun exportRecording(recording: RecordingEntity) {
-        viewModelScope.launch {
-            val result = recordingRepository.exportToPublicStorage(recording)
-            val message = if (result.isSuccess) {
-                "Exported \"${recording.title}.mp3\" to Recordings/Dhvani"
-            } else {
-                "Export failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
-            }
-            Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
-        }
-    }
-
     fun shareRecording(recording: RecordingEntity) {
-        val file = File(recording.filePath)
-        if (!file.exists()) {
-            Toast.makeText(appContext, "Audio file not found", Toast.LENGTH_SHORT).show()
+        val uri = runCatching { Uri.parse(recording.mediaStoreUri) }.getOrNull()
+        if (uri == null) {
+            Toast.makeText(appContext, "Audio URI unavailable", Toast.LENGTH_SHORT).show()
             return
         }
-        val uri = FileProvider.getUriForFile(
-            appContext,
-            "${appContext.packageName}.fileprovider",
-            file
-        )
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "audio/mpeg"
+            type = recording.mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, recording.title)
+            putExtra(Intent.EXTRA_SUBJECT, recording.displayNameWithExt)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val chooser = Intent.createChooser(shareIntent, "Share MP3 Recording").apply {
+        val chooser = Intent.createChooser(shareIntent, "Share ${recording.displayNameWithExt}").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { appContext.startActivity(chooser) }

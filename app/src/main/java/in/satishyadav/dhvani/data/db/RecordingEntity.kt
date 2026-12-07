@@ -7,15 +7,18 @@ import androidx.room.PrimaryKey
 data class RecordingEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0L,
-    val title: String,
-    val fileName: String,
-    val filePath: String,
+    val displayNameWithExt: String,
+    val baseName: String,
+    val extension: String,
+    val mimeType: String,
+    val mediaStoreUri: String,
     val durationMs: Long,
-    val fileSizeBytes: Long,
+    val sizeBytes: Long,
+    val formatLabel: String,
     val sampleRate: Int,
     val bitrateKbps: Int,
-    val channels: Int,
-    val createdAtEpochMs: Long,
+    val noiseCancellationUsed: Boolean,
+    val createdAt: Long,
     val isStarred: Boolean = false,
     val waveformPeaks: String = ""
 )

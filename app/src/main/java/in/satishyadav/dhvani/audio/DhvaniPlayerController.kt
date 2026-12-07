@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.File
 
 data class PlaybackUiState(
     val activeRecording: RecordingEntity? = null,
@@ -28,7 +27,7 @@ data class PlaybackUiState(
 )
 
 /**
- * Media3 ExoPlayer playback controller for local MP3 recordings.
+ * Media3 ExoPlayer playback controller reading recordings directly from MediaStore URIs.
  */
 class DhvaniPlayerController(context: Context) {
 
@@ -77,11 +76,10 @@ class DhvaniPlayerController(context: Context) {
             togglePlayPause()
             return
         }
-        val file = File(recording.filePath)
-        if (!file.exists()) return
 
+        val uri = runCatching { Uri.parse(recording.mediaStoreUri) }.getOrNull() ?: return
         player.stop()
-        player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+        player.setMediaItem(MediaItem.fromUri(uri))
         player.playbackParameters = PlaybackParameters(_state.value.playbackSpeed)
         player.prepare()
         player.play()

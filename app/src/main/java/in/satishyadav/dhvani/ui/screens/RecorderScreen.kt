@@ -25,11 +25,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.NoiseControlOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
@@ -49,14 +51,18 @@ import androidx.compose.ui.unit.dp
 import `in`.satishyadav.dhvani.audio.RecorderState
 import `in`.satishyadav.dhvani.audio.RecordingLiveStatus
 import `in`.satishyadav.dhvani.data.preferences.RecorderSettings
+import `in`.satishyadav.dhvani.data.preferences.RecordingPipelineMode
 import java.util.Locale
 
 @Composable
 fun RecorderScreen(
+    elapsedMs: Long,
+    amplitudes: List<Float>,
     liveStatus: RecordingLiveStatus,
     settings: RecorderSettings,
     hasMicPermission: Boolean,
     onRequestPermission: () -> Unit,
+    onUpdateSettings: (RecorderSettings) -> Unit,
     onStartRecording: () -> Unit,
     onPauseRecording: () -> Unit,
     onResumeRecording: () -> Unit,
@@ -65,9 +71,21 @@ fun RecorderScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val activeSettings = if (liveStatus.state == RecorderState.IDLE) settings else liveStatus.activeSettings
-    val channelLabel = if (activeSettings.channels == 2) "Stereo" else "Mono"
-    val rateLabel = if (activeSettings.sampleRate == 48000) "48 kHz" else "44.1 kHz"
+    val activeMode = if (liveStatus.state == RecorderState.IDLE) {
+        settings.pipelineMode
+    } else {
+        liveStatus.pipelineMode
+    }
+    val activeFormatLabel = if (liveStatus.state == RecorderState.IDLE) {
+        settings.activeFormatLabel
+    } else {
+        liveStatus.formatLabel
+    }
+    val activeExt = if (liveStatus.state == RecorderState.IDLE) {
+        settings.activeExtension
+    } else {
+        liveStatus.extension
+    }
 
     val pulseTransition = rememberInfiniteTransition(label = "micPulse")
     val pulseScale by pulseTransition.animateFloat(
@@ -83,15 +101,29 @@ fun RecorderScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Format badge & recording status pill
+        // Pipeline selector + Format / DSP status
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (liveStatus.state == RecorderState.IDLE) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    RecordingPipelineMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = settings.pipelineMode == mode,
+                            onClick = { onUpdateSettings(settings.copy(pipelineMode = mode)) },
+                            label = { Text(mode.label) }
+                        )
+                    }
+                }
+            }
+
             Surface(
                 onClick = { if (liveStatus.state == RecorderState.IDLE) onOpenSettings() },
                 shape = RoundedCornerShape(999.dp),
@@ -110,27 +142,66 @@ fun RecorderScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "MP3 • ${activeSettings.bitrateKbps} kbps • $rateLabel • $channelLabel",
+                        text = "${activeMode.label} • $activeFormatLabel (.$activeExt)",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
 
-            Text(
-                text = when (liveStatus.state) {
-                    RecorderState.IDLE -> "Ready to record offline"
-                    RecorderState.RECORDING -> "Recording • ${liveStatus.currentTitle}"
-                    RecorderState.PAUSED -> "Paused • ${liveStatus.currentTitle}"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (liveStatus.state == RecorderState.RECORDING) {
-                    MaterialTheme.colorScheme.primary
+            if (activeMode == RecordingPipelineMode.ADVANCE) {
+                val ncActive = if (liveStatus.state == RecorderState.IDLE) {
+                    settings.noiseCancellationEnabled
                 } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                textAlign = TextAlign.Center
-            )
+                    liveStatus.noiseCancellationActive
+                }
+                val agcActive = if (liveStatus.state == RecorderState.IDLE) {
+                    settings.autoGainControlEnabled
+                } else {
+                    liveStatus.agcActive
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.NoiseControlOff,
+                        contentDescription = null,
+                        tint = if (ncActive) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(15.dp)
+                    )
+                    val ncLabel = when {
+                        !ncActive -> "NC Off"
+                        liveStatus.spectralGateFallbackActive -> "Spectral Gate NC"
+                        else -> "Multi-Mic NC"
+                    }
+                    val agcLabel = if (agcActive) "AGC On" else "AGC Off"
+                    Text(
+                        text = "$ncLabel • $agcLabel",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                Text(
+                    text = when (liveStatus.state) {
+                        RecorderState.IDLE -> "Saves directly to Music/Dhvani/ as YYYYMMDD_REC0xx.ogg"
+                        RecorderState.RECORDING -> "Recording hardware OGG/OPUS…"
+                        RecorderState.PAUSED -> "Paused • Tap resume or stop to save"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (liveStatus.state == RecorderState.RECORDING) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    textAlign = TextAlign.Center
+                )
+            }
         }
 
         // Timer + Live Waveform Card
@@ -147,7 +218,7 @@ fun RecorderScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = formatElapsedDetailed(liveStatus.elapsedMs),
+                    text = formatElapsedDetailed(elapsedMs),
                     style = MaterialTheme.typography.displaySmall.copy(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold
@@ -158,7 +229,7 @@ fun RecorderScreen(
                 Spacer(modifier = Modifier.height(22.dp))
 
                 LiveWaveformVisualizer(
-                    amplitudes = liveStatus.amplitudes,
+                    amplitudes = amplitudes,
                     isRecording = liveStatus.state == RecorderState.RECORDING,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -186,7 +257,7 @@ fun RecorderScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Dhvani encodes audio locally on your device using native libmp3lame. Grant microphone access to start recording.",
+                        text = "Dhvani records and encodes 100% offline on your device. Grant microphone access to begin.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -212,7 +283,7 @@ fun RecorderScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Discard recording",
+                            contentDescription = "Delete active recording",
                             tint = MaterialTheme.colorScheme.error
                         )
                     }
@@ -220,7 +291,6 @@ fun RecorderScreen(
                     Spacer(modifier = Modifier.size(56.dp))
                 }
 
-                // Primary Record / Stop button
                 val buttonContainerColor by animateColorAsState(
                     targetValue = if (liveStatus.state == RecorderState.IDLE) {
                         MaterialTheme.colorScheme.primary
