@@ -35,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -558,7 +559,7 @@ class DhvaniRecordingService : Service() {
             var lastUiUpdateMs = 0L
             var lastNotificationSec = -1L
 
-            while (isActive && !advanceStopping) {
+            while (currentCoroutineContext().isActive && !advanceStopping) {
                 if (advancePaused) {
                     if (!wasPaused) {
                         runCatching { audioRecord.stop() }
