@@ -1,13 +1,11 @@
 package `in`.satishyadav.dhvani.ui.components
 
-import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,29 +17,29 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.DefaultTimeBar
-import androidx.media3.ui.TimeBar
 import `in`.satishyadav.dhvani.data.db.RecordingEntity
-import java.util.Locale
 
-@OptIn(UnstableApi::class)
 @Composable
-fun DhvaniPlayerBar(
+fun InlineAudioPlayer(
     activeRecording: RecordingEntity?,
     isPlaying: Boolean,
     currentPositionMs: Long,
@@ -55,14 +53,29 @@ fun DhvaniPlayerBar(
     modifier: Modifier = Modifier
 ) {
     val active = activeRecording ?: return
-    val primaryArgb = MaterialTheme.colorScheme.primary.toArgb()
-    val trackArgb = MaterialTheme.colorScheme.outlineVariant.toArgb()
+    val duration = totalDurationMs.coerceAtLeast(1L)
+    val clampedPos = currentPositionMs.coerceIn(0L, duration)
+
+    var isScrubbing by remember(active.id) { mutableStateOf(false) }
+    var scrubFraction by remember(active.id) { mutableFloatStateOf(0f) }
+
+    val sliderFraction = if (isScrubbing) {
+        scrubFraction
+    } else {
+        (clampedPos.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+    }
+    val displayedPosMs = if (isScrubbing) {
+        (scrubFraction * duration).toLong()
+    } else {
+        clampedPos
+    }
+    val remainingMs = (duration - displayedPosMs).coerceAtLeast(0L)
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         tonalElevation = 4.dp
@@ -85,17 +98,25 @@ fun DhvaniPlayerBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${active.formatLabel} • ${formatTime(currentPositionMs)} / ${formatTime(totalDurationMs)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = active.formatLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
 
-                TextButton(onClick = onCycleSpeed) {
-                    Text("${playbackSpeed}x")
+                FilledTonalButton(
+                    onClick = onCycleSpeed,
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.padding(end = 4.dp)
+                ) {
+                    Text(
+                        text = "${playbackSpeed}x",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
 
-                IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close player",
@@ -104,35 +125,41 @@ fun DhvaniPlayerBar(
                 }
             }
 
-            AndroidView(
-                factory = { ctx ->
-                    DefaultTimeBar(ctx).apply {
-                        addListener(object : TimeBar.OnScrubListener {
-                            override fun onScrubStart(timeBar: TimeBar, position: Long) = Unit
-                            override fun onScrubMove(timeBar: TimeBar, position: Long) = Unit
-                            override fun onScrubStop(
-                                timeBar: TimeBar,
-                                position: Long,
-                                canceled: Boolean
-                            ) {
-                                if (!canceled) {
-                                    onSeekTo(position)
-                                }
-                            }
-                        })
-                    }
+            Slider(
+                value = sliderFraction,
+                onValueChange = { frac ->
+                    isScrubbing = true
+                    scrubFraction = frac.coerceIn(0f, 1f)
                 },
-                update = { bar ->
-                    bar.setPlayedColor(primaryArgb)
-                    bar.setScrubberColor(primaryArgb)
-                    bar.setUnplayedColor(trackArgb)
-                    bar.setDuration(totalDurationMs.coerceAtLeast(1L))
-                    bar.setPosition(currentPositionMs.coerceAtLeast(0L))
+                onValueChangeFinished = {
+                    val seekTarget = (scrubFraction * duration).toLong()
+                    isScrubbing = false
+                    onSeekTo(seekTarget)
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(28.dp)
+                modifier = Modifier.fillMaxWidth()
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = formatMsCompact(displayedPosMs),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "-${formatMsCompact(remainingMs)}",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -148,7 +175,7 @@ fun DhvaniPlayerBar(
                 Spacer(modifier = Modifier.width(12.dp))
                 FilledIconButton(
                     onClick = onTogglePlayPause,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(46.dp)
                 ) {
                     Icon(
                         imageVector = if (isPlaying) {
@@ -168,17 +195,5 @@ fun DhvaniPlayerBar(
                 }
             }
         }
-    }
-}
-
-fun formatTime(ms: Long): String {
-    val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
-    val hours = totalSeconds / 3600L
-    val minutes = (totalSeconds % 3600L) / 60L
-    val seconds = totalSeconds % 60L
-    return if (hours > 0L) {
-        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
-    } else {
-        String.format(Locale.US, "%02d:%02d", minutes, seconds)
     }
 }

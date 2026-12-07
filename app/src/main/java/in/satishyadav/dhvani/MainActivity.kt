@@ -19,7 +19,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import `in`.satishyadav.dhvani.ui.DhvaniApp
+import `in`.satishyadav.dhvani.ui.DhvaniNavScaffold
 import `in`.satishyadav.dhvani.ui.DhvaniViewModel
 
 class MainActivity : ComponentActivity() {
@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
                 permissionLauncher.launch(toRequest)
             }
 
-            DhvaniApp(
+            DhvaniNavScaffold(
                 viewModel = viewModel,
                 hasMicPermission = hasMicPermission,
                 onRequestMicPermission = requestPermissions
