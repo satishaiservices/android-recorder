@@ -8,6 +8,7 @@ import `in`.satishyadav.dhvani.jni.LameEncoderJni
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -260,18 +261,19 @@ class AmrWbStreamingEncoder(
 }
 
 /**
- * Streams 44.1 kHz mono PCM directly into native libmp3lame 3.100 via [LameEncoderJni].
+ * Streams mono or stereo 16-bit PCM directly into native libmp3lame 3.100 via [LameEncoderJni].
  */
 class LameMp3StreamingEncoder(
     outputFile: File,
     sampleRate: Int = 44100,
     bitrateKbps: Int = 128,
+    private val channels: Int = 1,
     quality: Int = 2
 ) : StreamingAudioEncoder {
 
     private var lameHandle: Long = LameEncoderJni.init(
         inSampleRate = sampleRate,
-        numChannels = 1,
+        numChannels = channels,
         outSampleRate = sampleRate,
         outBitrateKbps = bitrateKbps,
         quality = quality
@@ -288,14 +290,17 @@ class LameMp3StreamingEncoder(
 
     override fun encodePcm(pcm: ShortArray, sampleCount: Int) {
         if (lameHandle == 0L || sampleCount <= 0) return
-        val requiredCapacity = 7200 + (sampleCount * 5) / 4 + 1024
+        val samplesPerChannel = sampleCount / channels.coerceAtLeast(1)
+        if (samplesPerChannel <= 0) return
+
+        val requiredCapacity = 7200 + (samplesPerChannel * 5) / 4 + 1024
         if (mp3Buffer.size < requiredCapacity) {
             mp3Buffer = ByteArray(requiredCapacity)
         }
         val encodedBytes = LameEncoderJni.encodeBufferInterleaved(
             handle = lameHandle,
             pcm = pcm,
-            numSamples = sampleCount,
+            numSamples = samplesPerChannel,
             mp3Out = mp3Buffer
         )
         if (encodedBytes > 0) {
@@ -320,5 +325,74 @@ class LameMp3StreamingEncoder(
         }
         runCatching { outStream.flush() }
         runCatching { outStream.close() }
+    }
+}
+
+/**
+ * Streams 16-bit PCM directly into a standard 44-byte RIFF/WAVE PCM file,
+ * patching the RIFF chunk size and data subchunk size on [finishAndClose].
+ */
+class WavStreamingEncoder(
+    private val outputFile: File,
+    private val sampleRate: Int,
+    private val channels: Int
+) : StreamingAudioEncoder {
+
+    private val outStream = BufferedOutputStream(FileOutputStream(outputFile), 32 * 1024)
+    private var byteScratch = ByteArray(8192)
+    private var totalPcmBytes = 0L
+
+    init {
+        outStream.write(buildWavHeader(0L))
+    }
+
+    override fun encodePcm(pcm: ShortArray, sampleCount: Int) {
+        if (sampleCount <= 0) return
+        val byteCount = sampleCount * 2
+        if (byteScratch.size < byteCount) {
+            byteScratch = ByteArray(byteCount)
+        }
+        var outIdx = 0
+        for (i in 0 until sampleCount) {
+            val s = pcm[i].toInt()
+            byteScratch[outIdx++] = (s and 0xFF).toByte()
+            byteScratch[outIdx++] = ((s shr 8) and 0xFF).toByte()
+        }
+        outStream.write(byteScratch, 0, byteCount)
+        totalPcmBytes += byteCount
+    }
+
+    override fun finishAndClose() {
+        runCatching { outStream.flush() }
+        runCatching { outStream.close() }
+        runCatching {
+            RandomAccessFile(outputFile, "rw").use { raf ->
+                raf.seek(0L)
+                raf.write(buildWavHeader(totalPcmBytes))
+            }
+        }
+    }
+
+    private fun buildWavHeader(pcmDataBytes: Long): ByteArray {
+        val totalDataLen = (pcmDataBytes + 36L).coerceAtMost(0xFFFFFFFFL)
+        val dataLen = pcmDataBytes.coerceAtMost(0xFFFFFFFFL)
+        val byteRate = sampleRate.toLong() * channels * 2L
+        val blockAlign = (channels * 2).toShort()
+
+        return ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(totalDataLen.toInt())
+            put("WAVE".toByteArray(Charsets.US_ASCII))
+            put("fmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16) // PCM fmt subchunk size
+            putShort(1.toShort()) // AudioFormat = 1 (PCM)
+            putShort(channels.toShort())
+            putInt(sampleRate)
+            putInt(byteRate.toInt())
+            putShort(blockAlign)
+            putShort(16.toShort()) // BitsPerSample
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(dataLen.toInt())
+        }.array()
     }
 }

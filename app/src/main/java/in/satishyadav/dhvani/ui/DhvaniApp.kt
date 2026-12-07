@@ -10,6 +10,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -38,7 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import `in`.satishyadav.dhvani.audio.ConversionStatus
 import `in`.satishyadav.dhvani.ui.components.AboutDialog
+import `in`.satishyadav.dhvani.ui.components.AudioConverterDialog
 import `in`.satishyadav.dhvani.ui.components.AudioSettingsDialog
 import `in`.satishyadav.dhvani.ui.components.DhvaniPlayerBar
 import `in`.satishyadav.dhvani.ui.screens.RecorderScreen
@@ -64,7 +67,16 @@ fun DhvaniApp(
     val recordings by viewModel.recordings.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val starredOnly by viewModel.starredOnly.collectAsStateWithLifecycle()
-    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+
+    val activePlaybackRecording by viewModel.activePlaybackRecording.collectAsStateWithLifecycle()
+    val currentlyPlayingId by viewModel.currentlyPlayingId.collectAsStateWithLifecycle()
+    val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
+    val currentPositionMs by viewModel.currentPositionMs.collectAsStateWithLifecycle()
+    val totalDurationMs by viewModel.totalDurationMs.collectAsStateWithLifecycle()
+    val playbackSpeed by viewModel.playbackSpeed.collectAsStateWithLifecycle()
+
+    val conversionProgress by viewModel.conversionProgress.collectAsStateWithLifecycle()
+    val conversionStatus by viewModel.conversionStatus.collectAsStateWithLifecycle()
 
     val isCurrentlyDark = resolveIsDarkTheme(themePrefs.mode)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -72,6 +84,7 @@ fun DhvaniApp(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showThemeDialog by rememberSaveable { mutableStateOf(false) }
     var showSettingsDialog by rememberSaveable { mutableStateOf(false) }
+    var showConverterDialog by rememberSaveable { mutableStateOf(false) }
     var showAboutDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(liveStatus.errorMessage) {
@@ -143,6 +156,12 @@ fun DhvaniApp(
                                 }
                             )
                         }
+                        IconButton(onClick = { showConverterDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.SwapHoriz,
+                                contentDescription = "Audio format converter"
+                            )
+                        }
                         IconButton(onClick = { showThemeDialog = true }) {
                             Icon(
                                 imageVector = Icons.Rounded.Palette,
@@ -170,9 +189,13 @@ fun DhvaniApp(
             },
             bottomBar = {
                 Column {
-                    if (playbackState.activeRecording != null) {
+                    if (activePlaybackRecording != null) {
                         DhvaniPlayerBar(
-                            playbackState = playbackState,
+                            activeRecording = activePlaybackRecording,
+                            isPlaying = isPlaying,
+                            currentPositionMs = currentPositionMs,
+                            totalDurationMs = totalDurationMs,
+                            playbackSpeed = playbackSpeed,
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onSeekTo = viewModel::seekTo,
                             onSeekBy = viewModel::seekBy,
@@ -239,9 +262,11 @@ fun DhvaniApp(
                         recordings = recordings,
                         searchQuery = searchQuery,
                         starredOnly = starredOnly,
-                        playbackState = playbackState,
+                        currentlyPlayingId = currentlyPlayingId,
+                        isPlaying = isPlaying,
                         onSearchQueryChange = viewModel::updateSearchQuery,
                         onToggleStarredFilter = viewModel::toggleStarredFilter,
+                        onOpenConverter = { showConverterDialog = true },
                         onPlayOrToggle = viewModel::playOrToggle,
                         onToggleStar = viewModel::toggleStar,
                         onRename = viewModel::renameRecording,
@@ -268,6 +293,23 @@ fun DhvaniApp(
                 currentSettings = recorderSettings,
                 onSave = viewModel::updateRecorderSettings,
                 onDismiss = { showSettingsDialog = false }
+            )
+        }
+
+        if (showConverterDialog) {
+            AudioConverterDialog(
+                progress = conversionProgress,
+                status = conversionStatus,
+                onStartConversion = viewModel::convertAudioFile,
+                onResetStatus = viewModel::resetConversionStatus,
+                onPlayConverted = {
+                    val converted = (conversionStatus as? ConversionStatus.Success)?.recording
+                    if (converted != null) {
+                        selectedTab = 1
+                        viewModel.playOrToggle(converted)
+                    }
+                },
+                onDismiss = { showConverterDialog = false }
             )
         }
 

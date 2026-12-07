@@ -36,13 +36,17 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.TimeBar
-import `in`.satishyadav.dhvani.audio.PlaybackUiState
+import `in`.satishyadav.dhvani.data.db.RecordingEntity
 import java.util.Locale
 
 @OptIn(UnstableApi::class)
 @Composable
 fun DhvaniPlayerBar(
-    playbackState: PlaybackUiState,
+    activeRecording: RecordingEntity?,
+    isPlaying: Boolean,
+    currentPositionMs: Long,
+    totalDurationMs: Long,
+    playbackSpeed: Float,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
@@ -50,7 +54,7 @@ fun DhvaniPlayerBar(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val active = playbackState.activeRecording ?: return
+    val active = activeRecording ?: return
     val primaryArgb = MaterialTheme.colorScheme.primary.toArgb()
     val trackArgb = MaterialTheme.colorScheme.outlineVariant.toArgb()
 
@@ -81,14 +85,14 @@ fun DhvaniPlayerBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${active.formatLabel} • ${formatTime(playbackState.positionMs)} / ${formatTime(playbackState.durationMs)}",
+                        text = "${active.formatLabel} • ${formatTime(currentPositionMs)} / ${formatTime(totalDurationMs)}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
                 TextButton(onClick = onCycleSpeed) {
-                    Text("${playbackState.playbackSpeed}x")
+                    Text("${playbackSpeed}x")
                 }
 
                 IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
@@ -122,8 +126,8 @@ fun DhvaniPlayerBar(
                     bar.setPlayedColor(primaryArgb)
                     bar.setScrubberColor(primaryArgb)
                     bar.setUnplayedColor(trackArgb)
-                    bar.setDuration(playbackState.durationMs.coerceAtLeast(1L))
-                    bar.setPosition(playbackState.positionMs.coerceAtLeast(0L))
+                    bar.setDuration(totalDurationMs.coerceAtLeast(1L))
+                    bar.setPosition(currentPositionMs.coerceAtLeast(0L))
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -147,12 +151,12 @@ fun DhvaniPlayerBar(
                     modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
-                        imageVector = if (playbackState.isPlaying) {
+                        imageVector = if (isPlaying) {
                             Icons.Rounded.Pause
                         } else {
                             Icons.Rounded.PlayArrow
                         },
-                        contentDescription = if (playbackState.isPlaying) "Pause" else "Play"
+                        contentDescription = if (isPlaying) "Pause" else "Play"
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))

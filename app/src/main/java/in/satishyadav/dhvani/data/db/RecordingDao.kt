@@ -24,6 +24,9 @@ interface RecordingDao {
     @Query("SELECT displayNameWithExt FROM recordings WHERE displayNameWithExt LIKE :datePrefix || '_REC%'")
     suspend fun getDisplayNamesForPrefix(datePrefix: String): List<String>
 
+    @Query("SELECT displayNameWithExt FROM recordings WHERE displayNameWithExt LIKE :prefix || '%'")
+    suspend fun getDisplayNamesStartingWith(prefix: String): List<String>
+
     @Query("SELECT * FROM recordings WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): RecordingEntity?
 

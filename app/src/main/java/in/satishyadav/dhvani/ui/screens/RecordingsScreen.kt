@@ -29,9 +29,11 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -54,7 +56,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import `in`.satishyadav.dhvani.audio.PlaybackUiState
 import `in`.satishyadav.dhvani.data.db.RecordingEntity
 import `in`.satishyadav.dhvani.ui.components.formatTime
 import java.text.SimpleDateFormat
@@ -66,9 +67,11 @@ fun RecordingsScreen(
     recordings: List<RecordingEntity>,
     searchQuery: String,
     starredOnly: Boolean,
-    playbackState: PlaybackUiState,
+    currentlyPlayingId: Long?,
+    isPlaying: Boolean,
     onSearchQueryChange: (String) -> Unit,
     onToggleStarredFilter: () -> Unit,
+    onOpenConverter: () -> Unit,
     onPlayOrToggle: (RecordingEntity) -> Unit,
     onToggleStar: (RecordingEntity) -> Unit,
     onRename: (RecordingEntity, String) -> Unit,
@@ -124,6 +127,21 @@ fun RecordingsScreen(
             )
         }
 
+        Spacer(modifier = Modifier.height(8.dp))
+
+        FilledTonalButton(
+            onClick = onOpenConverter,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SwapHoriz,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Convert Audio File (OPUS • AAC • MP3 • WAV • AMR-WB)")
+        }
+
         Spacer(modifier = Modifier.height(10.dp))
 
         if (recordings.isEmpty()) {
@@ -166,13 +184,13 @@ fun RecordingsScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(recordings, key = { it.id }) { recording ->
-                    val isCurrent = playbackState.activeRecording?.id == recording.id
-                    val isPlaying = isCurrent && playbackState.isPlaying
+                    val isCurrent = currentlyPlayingId == recording.id
+                    val isItemPlaying = isCurrent && isPlaying
 
                     RecordingCard(
                         recording = recording,
                         isCurrent = isCurrent,
-                        isPlaying = isPlaying,
+                        isPlaying = isItemPlaying,
                         onPlayToggle = { onPlayOrToggle(recording) },
                         onToggleStar = { onToggleStar(recording) },
                         onRenameClick = { renameTarget = recording },

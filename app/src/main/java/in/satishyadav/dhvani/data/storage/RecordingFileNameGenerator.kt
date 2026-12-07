@@ -103,6 +103,68 @@ class RecordingFileNameGenerator(
     }
 
     /**
+     * Generates a collision-free converted filename matching
+     * "<originalBaseName>_converted.<ext>" (or "<originalBaseName>_converted_2.<ext>", etc.
+     * if duplicates already exist in Room or MediaStore).
+     */
+    suspend fun generateConvertedName(
+        originalBaseName: String,
+        extension: String
+    ): GeneratedRecordingName = withContext(Dispatchers.IO) {
+        val normalizedExt = extension.trimStart('.').lowercase(Locale.US)
+        val cleanOriginal = originalBaseName
+            .substringBeforeLast('.')
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .trim()
+            .ifEmpty { "Dhvani_Audio" }
+
+        val convertedRoot = "${cleanOriginal}_converted"
+        val existingNames = HashSet<String>()
+
+        recordingDao.getDisplayNamesStartingWith(convertedRoot).forEach {
+            existingNames.add(it.lowercase(Locale.US))
+        }
+
+        val resolver = context.contentResolver
+        val projection = arrayOf(MediaStore.Audio.Media.DISPLAY_NAME)
+        val selection = "${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?"
+        val selectionArgs = arrayOf("$convertedRoot%")
+        runCatching {
+            resolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                selectionArgs,
+                null
+            )?.use { cursor ->
+                val nameCol = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                if (nameCol >= 0) {
+                    while (cursor.moveToNext()) {
+                        cursor.getString(nameCol)?.let { existingNames.add(it.lowercase(Locale.US)) }
+                    }
+                }
+            }
+        }
+
+        var suffixCounter = 1
+        var candidateBase = convertedRoot
+        var candidateFull = "$candidateBase.$normalizedExt"
+        while (existingNames.contains(candidateFull.lowercase(Locale.US))) {
+            suffixCounter++
+            candidateBase = "${convertedRoot}_$suffixCounter"
+            candidateFull = "$candidateBase.$normalizedExt"
+        }
+
+        GeneratedRecordingName(
+            datePrefix = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE),
+            counter = suffixCounter,
+            baseName = candidateBase,
+            extension = normalizedExt,
+            displayNameWithExt = candidateFull
+        )
+    }
+
+    /**
      * Atomically commits [tempFile] into public "Music/Dhvani/" via MediaStore
      * using IS_PENDING = 1 -> write -> IS_PENDING = 0.
      */
@@ -110,13 +172,14 @@ class RecordingFileNameGenerator(
         tempFile: File,
         extension: String,
         mimeType: String,
-        durationMs: Long
+        durationMs: Long,
+        explicitGeneratedName: GeneratedRecordingName? = null
     ): MediaStoreCommitResult = withContext(Dispatchers.IO) {
         require(tempFile.exists() && tempFile.length() > 0L) {
             "Temporary recording file is missing or empty"
         }
 
-        val generatedName = generateNextName(extension)
+        val generatedName = explicitGeneratedName ?: generateNextName(extension)
         val resolver = context.contentResolver
         val fileSize = tempFile.length()
 

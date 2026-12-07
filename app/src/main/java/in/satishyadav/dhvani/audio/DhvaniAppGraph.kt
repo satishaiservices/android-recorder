@@ -21,6 +21,9 @@ object DhvaniAppGraph {
     private var nameGenerator: RecordingFileNameGenerator? = null
 
     @Volatile
+    private var converterEngine: AudioConverterEngine? = null
+
+    @Volatile
     private var themePrefs: ThemePreferencesRepository? = null
 
     @Volatile
@@ -45,6 +48,15 @@ object DhvaniAppGraph {
                 context = context.applicationContext,
                 recordingDao = database(context).recordingDao()
             ).also { nameGenerator = it }
+        }
+
+    fun audioConverterEngine(context: Context): AudioConverterEngine =
+        converterEngine ?: synchronized(this) {
+            converterEngine ?: AudioConverterEngine(
+                context = context.applicationContext,
+                fileNameGenerator = fileNameGenerator(context),
+                recordingRepository = recordingRepository(context)
+            ).also { converterEngine = it }
         }
 
     fun themePreferencesRepository(context: Context): ThemePreferencesRepository =

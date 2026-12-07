@@ -6,11 +6,13 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import `in`.satishyadav.dhvani.audio.ConversionStatus
+import `in`.satishyadav.dhvani.audio.ConverterTargetFormat
 import `in`.satishyadav.dhvani.audio.DhvaniAppGraph
-import `in`.satishyadav.dhvani.audio.DhvaniPlayerController
+import `in`.satishyadav.dhvani.audio.DhvaniAudioPlayer
 import `in`.satishyadav.dhvani.audio.DhvaniRecordingService
 import `in`.satishyadav.dhvani.audio.DhvaniRecordingStateHolder
-import `in`.satishyadav.dhvani.audio.PlaybackUiState
+import `in`.satishyadav.dhvani.audio.RecorderState
 import `in`.satishyadav.dhvani.audio.RecordingLiveStatus
 import `in`.satishyadav.dhvani.data.db.RecordingEntity
 import `in`.satishyadav.dhvani.data.preferences.RecorderSettings
@@ -21,6 +23,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -31,9 +34,10 @@ class DhvaniViewModel(application: Application) : AndroidViewModel(application) 
 
     private val appContext = application.applicationContext
     private val recordingRepository = DhvaniAppGraph.recordingRepository(appContext)
+    private val converterEngine = DhvaniAppGraph.audioConverterEngine(appContext)
     private val themeRepository = DhvaniAppGraph.themePreferencesRepository(appContext)
     private val settingsRepository = DhvaniAppGraph.recorderPreferencesRepository(appContext)
-    private val playerController = DhvaniPlayerController(appContext)
+    private val audioPlayer = DhvaniAudioPlayer(appContext)
 
     val themePreferences: StateFlow<ThemePreferences> = themeRepository.themePreferences
         .stateIn(
@@ -53,7 +57,18 @@ class DhvaniViewModel(application: Application) : AndroidViewModel(application) 
     val amplitudes: StateFlow<List<Float>> = DhvaniRecordingStateHolder.amplitudes
     val liveRecordingStatus: StateFlow<RecordingLiveStatus> = DhvaniRecordingStateHolder.liveStatus
     val lastSavedRecording: StateFlow<RecordingEntity?> = DhvaniRecordingStateHolder.lastSavedRecording
-    val playbackState: StateFlow<PlaybackUiState> = playerController.state
+
+    // Built-in Media3 ExoPlayer reactive StateFlows
+    val activePlaybackRecording: StateFlow<RecordingEntity?> = audioPlayer.activeRecording
+    val currentlyPlayingId: StateFlow<Long?> = audioPlayer.currentlyPlayingId
+    val isPlaying: StateFlow<Boolean> = audioPlayer.isPlaying
+    val currentPositionMs: StateFlow<Long> = audioPlayer.currentPositionMs
+    val totalDurationMs: StateFlow<Long> = audioPlayer.totalDurationMs
+    val playbackSpeed: StateFlow<Float> = audioPlayer.playbackSpeed
+
+    // Offline Audio Converter StateFlows
+    val conversionProgress: StateFlow<Float> = converterEngine.progress
+    val conversionStatus: StateFlow<ConversionStatus> = converterEngine.status
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery
@@ -71,8 +86,18 @@ class DhvaniViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = emptyList()
     )
 
+    init {
+        viewModelScope.launch {
+            DhvaniRecordingStateHolder.liveStatus.collectLatest { status ->
+                if (status.state == RecorderState.RECORDING) {
+                    audioPlayer.pause()
+                }
+            }
+        }
+    }
+
     fun startRecording() {
-        playerController.stopAndClear()
+        audioPlayer.pause()
         DhvaniRecordingService.start(appContext, recorderSettings.value)
     }
 
@@ -81,6 +106,7 @@ class DhvaniViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun resumeRecording() {
+        audioPlayer.pause()
         DhvaniRecordingService.sendAction(appContext, DhvaniRecordingService.ACTION_RESUME)
     }
 
@@ -100,6 +126,16 @@ class DhvaniViewModel(application: Application) : AndroidViewModel(application) 
         DhvaniRecordingStateHolder.clearLastSavedNotice()
     }
 
+    fun convertAudioFile(sourceUri: Uri, targetFormat: ConverterTargetFormat) {
+        viewModelScope.launch {
+            converterEngine.convertAudioUri(sourceUri, targetFormat)
+        }
+    }
+
+    fun resetConversionStatus() {
+        converterEngine.resetStatus()
+    }
+
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
     }
@@ -109,27 +145,27 @@ class DhvaniViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun playOrToggle(recording: RecordingEntity) {
-        playerController.playRecording(recording)
+        audioPlayer.playRecording(recording)
     }
 
     fun togglePlayPause() {
-        playerController.togglePlayPause()
+        audioPlayer.togglePlayPause()
     }
 
     fun seekTo(positionMs: Long) {
-        playerController.seekTo(positionMs)
+        audioPlayer.seekTo(positionMs)
     }
 
     fun seekBy(deltaMs: Long) {
-        playerController.seekBy(deltaMs)
+        audioPlayer.seekBy(deltaMs)
     }
 
     fun cyclePlaybackSpeed() {
-        playerController.cycleSpeed()
+        audioPlayer.cycleSpeed()
     }
 
     fun closePlayer() {
-        playerController.stopAndClear()
+        audioPlayer.stopAndClear()
     }
 
     fun renameRecording(recording: RecordingEntity, newTitle: String) {
@@ -145,8 +181,8 @@ class DhvaniViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun deleteRecording(recording: RecordingEntity) {
-        if (playbackState.value.activeRecording?.id == recording.id) {
-            playerController.stopAndClear()
+        if (currentlyPlayingId.value == recording.id) {
+            audioPlayer.stopAndClear()
         }
         viewModelScope.launch {
             recordingRepository.delete(recording)
@@ -199,7 +235,7 @@ class DhvaniViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
-        playerController.release()
+        audioPlayer.release()
         super.onCleared()
     }
 }
