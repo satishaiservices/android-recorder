@@ -30,7 +30,7 @@ jobs:
       - name: Install Android Platforms, Build-Tools, NDK, and CMake
         run: |
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-37" "platforms;android-36" "build-tools;37.0.0" "cmake;3.22.1" "ndk;28.0.13004108"
+          sdkmanager "platforms;android-37.0" "platforms;android-36" "build-tools;37.0.0" "cmake;3.22.1" "ndk;28.0.13004108"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
